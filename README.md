@@ -6,14 +6,16 @@
 
 In saves like **Kcalbeloh System**, a familiar scene plays out: a relay orbits Jool at **WH3141A**, while a probe circles **WH3141B** on the far side—KEX wormholes let craft shuttle between mouths A and B, but **RealAntennas** still treats interstellar separation as real RF path length. Commands and science from Kerbin often fall short on link budget; **CommNet does not cross the throat on its own.**
 
-**Wormhole Signal Bridge** (v2) runs after RA’s normal network rebuild, discovers every KEX wormhole pair from Kopernicus config, and injects a tunnel link between directional relays at each mouth. Multi-hop routing stays in RealAntennas, e.g. `Kerbin probe → Jool (WH3141A) relay → [tunnel] → Kcalbeloh (WH3141B) relay → destination`.
+**Wormhole Signal Bridge** (v2) discovers KEX wormhole pairs from Kopernicus config and adds tunnel links between directional relays during each RA network rebuild. RealAntennas handles multi-hop routes such as `Kerbin probe → Jool (WH3141A) relay → [tunnel] → Kcalbeloh (WH3141B) relay → destination`.
 
 ## How it works
 
 WSB hooks RealAntennas network events:
 
 1. **On network pre-update** — refresh the KEX wormhole registry and sync invisible **mouth proxy nodes** (one per wormhole celestial body). Each proxy is a ground-station-style `RACommNode` parked at the mouth’s Body Lat/Lon/Alt, carrying a high-gain digital antenna on every RA band so Precompute can build normal **relay ↔ mouth** link budgets.
-2. **On network update complete** — scan orbiting relays, then inject **mouth A ↔ mouth B** tunnel hops for qualifying antenna pairs.
+2. **Link injection** — once RA has calculated the regular links, WSB scans orbiting relays and adds **mouth A ↔ mouth B** tunnel hops for qualifying antenna pairs. WSB uses `RACommNetwork.InjectLinks` before RA builds its routing tree when available. Older RA versions use `NetworkUpdateComplete` instead.
+
+The same WSB DLL supports both paths. Search `KSP.log` for `RealAntennas link injection via` to see which event WSB selected.
 
 A relay qualifies when it orbits the wormhole body, has comm power, passes orbit constraints, carries at least one online **directional** `RealAntennaDigital`, and that antenna is **physically aimed** at the local mouth within RA’s max pointing loss. The configured RA target should be the surveyed Body Lat/Lon/Alt on that CB (set manually or via **Wormhole Mouth Targeting**).
 
