@@ -1,5 +1,5 @@
-using System.Collections;
 using System.Linq;
+using System.Reflection;
 using RealAntennas;
 using UnityEngine;
 
@@ -9,43 +9,61 @@ namespace WormholeSignalBridge
     internal sealed class WormholeBridgeBootstrap : MonoBehaviour
     {
         private RACommNetwork network;
-        private bool subscribed;
+        private EventData<RACommNetwork> injectLinks;
 
-        private IEnumerator Start()
+        private void Start()
         {
-            if (HighLogic.CurrentGame == null)
-                yield break;
-
-            if (!DependencyChecker.Verify())
-                yield break;
+            if (HighLogic.CurrentGame == null || !DependencyChecker.Verify())
+                return;
 
             WormholeRegistry.Refresh();
             WormholeMouthScienceResults.RegisterAll();
 
-            while (network == null)
-            {
-                network = RACommNetScenario.RACN;
-                if (network == null)
-                    yield return new WaitForSeconds(1f);
-            }
+            // Resolve the optional static hook once so the same DLL also loads on older RA versions.
+            injectLinks = typeof(RACommNetwork)
+                .GetField("InjectLinks", BindingFlags.Public | BindingFlags.Static)
+                ?.GetValue(null) as EventData<RACommNetwork>;
+            injectLinks?.Add(OnInjectLinks);
 
+            GameEvents.CommNet.OnNetworkInitialized.Add(OnNetworkInitialized);
+            OnNetworkInitialized();
+        }
+
+        private void OnNetworkInitialized()
+        {
+            RACommNetwork current = RACommNetScenario.RACN;
+            if (current == null || ReferenceEquals(current, network))
+                return;
+
+            // Applying game settings replaces the network, including its nodes and instance events.
+            DetachNetwork();
+            network = current;
             network.OnNetworkPreUpdate += OnNetworkPreUpdate;
-            network.NetworkUpdateComplete.Add(OnNetworkUpdateComplete);
-            subscribed = true;
+            if (injectLinks == null)
+                network.NetworkUpdateComplete.Add(OnNetworkUpdateComplete);
+
             WormholeMouthNodeManager.EnsureSynced(network, WormholeSettings.Current);
-            Log.Info("Initialized and subscribed to RealAntennas network rebuild events.");
+            Log.Info($"RealAntennas link injection via {(injectLinks != null ? "InjectLinks" : "NetworkUpdateComplete")}.");
         }
 
         private void OnDestroy()
         {
-            if (subscribed && network != null)
-            {
-                network.OnNetworkPreUpdate -= OnNetworkPreUpdate;
+            GameEvents.CommNet.OnNetworkInitialized.Remove(OnNetworkInitialized);
+            injectLinks?.Remove(OnInjectLinks);
+            DetachNetwork();
+        }
+
+        private void DetachNetwork()
+        {
+            if (network == null)
+                return;
+
+            network.OnNetworkPreUpdate -= OnNetworkPreUpdate;
+            if (injectLinks == null)
                 network.NetworkUpdateComplete.Remove(OnNetworkUpdateComplete);
-                subscribed = false;
-            }
 
             WormholeMouthNodeManager.ReleaseLocal(network, suppressTopologyRefresh: true);
+            network = null;
         }
 
         private void OnNetworkPreUpdate()
@@ -57,14 +75,16 @@ namespace WormholeSignalBridge
             WormholeMouthNodeManager.EnsureSynced(network, WormholeSettings.Current);
         }
 
-        private void OnNetworkUpdateComplete()
+        private void OnNetworkUpdateComplete() => OnInjectLinks(network);
+
+        private void OnInjectLinks(RACommNetwork current)
         {
-            if (network == null)
+            if (current == null)
                 return;
 
             WormholeRegistry.Refresh();
             WormholeMouthScienceResults.RegisterAll();
-            WormholeLinkBuilder.InjectLinks(network);
+            WormholeLinkBuilder.InjectLinks(current);
         }
     }
 

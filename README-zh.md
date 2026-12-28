@@ -6,14 +6,16 @@
 
 在 **Kcalbeloh System** 这类跨星系存档里，常见这样一幕：Jool 轨道上有绕飞 **WH3141A** 的中继，Kcalbeloh 一侧则有绕 **WH3141B** 的探测器——KEX 虫洞能让飞船在 A、B 两口之间穿梭，但 **RealAntennas** 仍把星际距离当作真实 RF 路径，Kerbin 的指令与科学回传往往在链路预算面前够不到彼端；**CommNet 信号也不会自己穿过虫洞喉道。**
 
-**Wormhole Signal Bridge**（v2）在 RA 完成常规网络重建之后，自动扫描 KEX 配置里的全部虫洞配对，在两端定向中继之间注入隧道链路。多跳路由仍由 RealAntennas 处理，例如：`Kerbin 探测器 → Jool（WH3141A）中继 → [隧道] → Kcalbeloh（WH3141B）中继 → 目标`。
+**Wormhole Signal Bridge**（v2）自动扫描 KEX 配置里的全部虫洞配对，在 RA 每次重建网络时为两端的定向中继注入隧道链路。多跳路由仍由 RealAntennas 处理，例如 `Kerbin 探测器 → Jool（WH3141A）中继 → [隧道] → Kcalbeloh（WH3141B）中继 → 目标`。
 
 ## 工作原理
 
 WSB 通过 RealAntennas 网络事件接入：
 
 1. **网络预更新** — 刷新 KEX 虫洞注册表，并同步不可见的 **虫洞口代理节点**（每个虫洞天体各一个）。每个代理是停在 Mouth Body Lat/Lon/Alt 上的地面站式 `RACommNode`，在各 RA 频段挂载高增益数字天线，供 Precompute 计算正常的 **中继 ↔ Mouth** 链路预算。
-2. **网络更新完成** — 扫描绕飞中继，为符合条件的定向天线对注入 **A 口 ↔ B 口** 隧道跳路。
+2. **链路注入** — RA 算好常规链路后，WSB 扫描绕飞中继，为符合条件的定向天线对注入 **A 口 ↔ B 口** 隧道链路。若 RA 提供 `RACommNetwork.InjectLinks`，WSB 就通过该事件在构建路由树前注入链路。旧版 RA 继续使用 `NetworkUpdateComplete`。
+
+同一个 WSB DLL 兼容这两种方式。在 `KSP.log` 中搜索 `RealAntennas link injection via` 即可查看实际使用的事件。
 
 中继须满足：绕飞虫洞天体、通信有电、通过轨道约束、至少一根在线的 **定向** `RealAntennaDigital`，且该天线在 RA 最大指向损耗范围内 **物理对准** 本侧 Mouth。RA 目标应为该 CB 上已勘测的 Body Lat/Lon/Alt（手动填写或通过 **虫洞口瞄准** 设置）。
 
